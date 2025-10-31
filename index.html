@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pub Rota App</title>
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React & ReactDOM CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <!-- jsPDF for PDF export -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+<body class="dark bg-gray-900 text-white">
+  <div id="root"></div>
+
+  <script type="text/javascript">
+    const { useState, useEffect } = React;
+
+    // Demo Data
+    const demoStaff = [
+      { name:'Alice', role:'Bartender', hours:30, unavailable:['Sun Evening','Sat Lunch'] },
+      { name:'Bob', role:'Chef', hours:40, unavailable:['Fri Evening'] },
+      { name:'Claire', role:'Manager', hours:40, unavailable:[] },
+      { name:'David', role:'Waiter', hours:25, unavailable:['Mon Lunch'] },
+      { name:'Ella', role:'Cleaner', hours:20, unavailable:['Tue Morning'] },
+    ];
+
+    const demoShifts = [
+      {day:'Monday', shiftName:'Opening', start:'10:00', end:'14:00', break:30, role:'Bartender', needed:2, approvedList:['Alice','David']},
+      {day:'Monday', shiftName:'Lunch Rush', start:'12:00', end:'16:00', break:15, role:'Waiter', needed:3, approvedList:[]},
+      {day:'Tuesday', shiftName:'Evening', start:'17:00', end:'22:00', break:30, role:'Chef', needed:1, approvedList:['Bob']},
+      {day:'Wednesday', shiftName:'Morning Prep', start:'08:00', end:'11:00', break:15, role:'Cleaner', needed:1, approvedList:['Ella']},
+    ];
+
+    // Scheduler
+    function generateRota(staffList, shiftList){
+      const rota = [];
+      const staffHours = {};
+      staffList.forEach(s=>staffHours[s.name]=0);
+
+      shiftList.forEach(shift=>{
+        let pool = staffList.filter(s=> 
+          s.role === shift.role &&
+          !(s.unavailable || []).some(u=>u.toLowerCase()===`${shift.day.toLowerCase()} ${shift.shiftName.toLowerCase()}`)
+        );
+        if(shift.approvedList && shift.approvedList.length>0){
+          pool = pool.filter(s=>shift.approvedList.includes(s.name));
+        }
+        pool.sort((a,b)=>staffHours[a.name]-staffHours[b.name]);
+        const assigned = pool.slice(0, shift.needed).map(s=>s.name);
+
+        const start = parseInt(shift.start.split(':')[0]);
+        const end = parseInt(shift.end.split(':')[0]);
+        const shiftHours = (end-start)-(shift.break||0)/60;
+        assigned.forEach(name=>staffHours[name]+=shiftHours);
+
+        rota.push({...shift, assigned});
+      });
+      return {rota, staffHours};
+    }
+
+    // Pages
+    function StaffPage({staff,setStaff}){
+      const addStaff=()=>setStaff([...staff,{name:'',role:'Bartender',hours:0,unavailable:[]}]);
+      return (
+        <div>
+          <h2 className="text-xl font-bold mb-4">Staff Management</h2>
+          <button className="bg-blue-600 px-3 py-1 rounded mb-4" onClick={addStaff}>Add Staff</button>
+          <table className="w-full text-black dark:text-white">
+            <thead className="bg-gray-700"><tr><th>Name</th><th>Role</th><th>Hours</th><th>Unavailable</th></tr></thead>
+            <tbody>
+              {staff.map((s,i)=>
+                <tr key={i} className="bg-gray-200 dark:bg-gray-800">
+                  <td><input value={s.name} onChange={e=>{s.name=e.target.value; setStaff([...staff])}}/></td>
+                  <td><select value={s.role} onChange={e=>{s.role=e.target.value; setStaff([...staff])}}>
+                    {['Bartender','Chef','Manager','Waiter','Cleaner'].map(r=> <option key={r}>{r}</option>)}
+                  </select></td>
+                  <td><input type="number" value={s.hours} onChange={e=>{s.hours=+e.target.value; setStaff([...staff])}}/></td>
+                  <td><input value={s.unavailable.join(', ')} onChange={e=>{s.unavailable=e.target.value.split(',').map(x=>x.trim()); setStaff([...staff])}}/></td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+
+    function ShiftsPage({shifts,setShifts}){
+      const addShift=()=>setShifts([...shifts,{day:'Monday',shiftName:'',start:'09:00',end:'12:00',break:0,role:'Bartender',needed:1,approvedList:[]}]);
+      return (
+        <div>
+          <h2 className="text-xl font-bold mb-4">Shift Management</h2>
+          <button className="bg-blue-600 px-3 py-1 rounded mb-4" onClick={addShift}>Add Shift</button>
+          <table className="w-full text-black dark:text-white">
+            <thead className="bg-gray-700"><tr><th>Day</th><th>Shift</th><th>Start</th><th>End</th><th>Break</th><th>Role</th><th>Needed</th><th>Pre-approved</th></tr></thead>
+            <tbody>
+              {shifts.map((s,i)=>
+                <tr key={i} className="bg-gray-200 dark:bg-gray-800">
+                  <td><input value={s.day} onChange={e=>{s.day=e.target.value; setShifts([...shifts])}}/></td>
+                  <td><input value={s.shiftName} onChange={e=>{s.shiftName=e.target.value; setShifts([...shifts])}}/></td>
+                  <td><input value={s.start} onChange={e=>{s.start=e.target.value; setShifts([...shifts])}}/></td>
+                  <td><input value={s.end} onChange={e=>{s.end=e.target.value; setShifts([...shifts])}}/></td>
+                  <td><input type="number" value={s.break} onChange={e=>{s.break=+e.target.value; setShifts([...shifts])}}/></td>
+                  <td><select value={s.role} onChange={e=>{s.role=e.target.value; setShifts([...shifts])}}>
+                    {['Bartender','Chef','Manager','Waiter','Cleaner'].map(r=> <option key={r}>{r}</option>)}
+                  </select></td>
+                  <td><input type="number" value={s.needed} onChange={e=>{s.needed=+e.target.value; setShifts([...shifts])}}/></td>
+                  <td><input value={s.approvedList.join(',')} onChange={e=>{s.approvedList=e.target.value.split(',').map(x=>x.trim()); setShifts([...shifts])}}/></td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+
+    function RotaPage({staff,shifts}){
+      const [rota,setRota]=useState([]);
+      const [staffHours,setStaffHours]=useState({});
+      const generate=()=>{
+        const result=generateRota(staff,shifts);
+        setRota(result.rota);
+        setStaffHours(result.staffHours);
+      }
+      return (
+        <div>
+          <h2 className="text-xl font-bold mb-4">AI Rota Generation</h2>
+          <button className="bg-green-600 px-3 py-1 rounded mb-4" onClick={generate}>Generate Rota</button>
+          {rota.length>0 &&
+            <table className="w-full text-black dark:text-white">
+              <thead className="bg-gray-700"><tr><th>Day</th><th>Shift</th><th>Role</th><th>Assigned Staff</th></tr></thead>
+              <tbody>
+                {rota.map((r,i)=>
+                  <tr key={i} className="bg-gray-200 dark:bg-gray-800">
+                    <td>{r.day}</td><td>{r.shiftName}</td><td>{r.role}</td><td>{r.assigned.join(', ')}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          }
+        </div>
+      )
+    }
+
+    function SummaryPage({staff}){
+      return (
+        <div>
+          <h2 className="text-xl font-bold mb-4">Staff Hours Summary</h2>
+          <table className="w-full text-black dark:text-white">
+            <thead className="bg-gray-700"><tr><th>Staff</th><th>Total Hours</th></tr></thead>
+            <tbody>
+              {staff.map((s,i)=><tr key={i} className="bg-gray-200 dark:bg-gray-800"><td>{s.name}</td><td>{s.hours}</td></tr>)}
+            </tbody>
+          </table>
+        </div>
+      )
+    }
+
+    function SettingsPage({staff,setStaff,shifts,setShifts}){
+      const resetDemo=()=>{setStaff([...demoStaff]); setShifts([...demoShifts]);};
+      const downloadPDF=()=>{
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        doc.text("Pub Rota PDF Export",10,10);
+        doc.save("pub_rota.pdf");
+      }
+      return (
+        <div>
+          <h2 className="text-xl font-bold mb-4">Settings</h2>
+          <button className="bg-red-600 px-3 py-1 rounded mr-2" onClick={resetDemo}>Reset Demo</button>
+          <button className="bg-blue-600 px-3 py-1 rounded" onClick={downloadPDF}>Download PDF</button>
+        </div>
+      )
+    }
+
+    function App(){
+      const [page,setPage]=useState('Staff');
+      const [staff,setStaff]=useState([...demoStaff]);
+      const [shifts,setShifts]=useState([...demoShifts]);
+
+      return (
+        <div className="flex h-screen">
+          <div className="w-64 bg-gray-800 p-4 flex flex-col">
+            <h1 className="text-2xl font-bold mb-6">Pub Rota Admin</h1>
+            {['Staff','Shifts','Rota','Summary','Settings'].map(p=>
+              <button key={p} className={`mb-2 p-2 rounded ${page===p?'bg-gray-700':'hover:bg-gray-700'}`} onClick={()=>setPage(p)}>{p}</button>
+            )}
+          </div>
+          <div className="flex-1 p-6 overflow-auto">
+            {page==='Staff'&&<StaffPage staff={staff} setStaff={setStaff}/>}
+            {page==='Shifts'&&<ShiftsPage shifts={shifts} setShifts={setShifts}/>}
+            {page==='Rota'&&<RotaPage staff={staff} shifts={shifts}/>}
+            {page==='Summary'&&<SummaryPage staff={staff}/>}
+            {page==='Settings'&&<SettingsPage staff={staff} setStaff={setStaff} shifts={shifts} setShifts={setShifts}/>}
+          </div>
+        </div>
+      )
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+  </script>
+</body>
+</html>
